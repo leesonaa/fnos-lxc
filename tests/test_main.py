@@ -232,6 +232,32 @@ class AptParseTests(unittest.TestCase):
         self.assertEqual(p("pmstatus:x:150:y")["pct"], 100.0)        # 夹紧到 0-100
 
 
+class MemUsedTests(unittest.TestCase):
+    def _cg(self, current, stat):
+        import tempfile
+        d = Path(tempfile.mkdtemp())
+        if current is not None:
+            (d / "memory.current").write_text(f"{current}\n")
+        if stat is not None:
+            (d / "memory.stat").write_text(stat)
+        return d
+
+    def test_subtracts_page_cache(self):
+        # 对应一台 100M 容器里 free 的数字：total-free = 97768 KiB，buff/cache = 85288 KiB，used = 12480 KiB
+        d = self._cg(97768 * 1024, "anon 12000000\nfile 87334912\nshmem 36864\n")
+        self.assertEqual(main._mem_used(d), (97768 * 1024 - 87334912, 87334912))
+
+    def test_never_negative(self):
+        d = self._cg(1000, "file 5000\n")
+        self.assertEqual(main._mem_used(d)[0], 0)
+
+    def test_falls_back_without_stat(self):
+        self.assertEqual(main._mem_used(self._cg(4096, None)), (4096, None))
+        self.assertEqual(main._mem_used(self._cg(4096, "anon 1\n")), (4096, None))     # 没有 file 行
+        self.assertEqual(main._mem_used(self._cg(4096, "file abc\n")), (4096, None))   # 坏数据
+        self.assertEqual(main._mem_used(self._cg(None, None)), (None, None))
+
+
 class HostTermTests(unittest.TestCase):
     def test_names(self):
         self.assertEqual(main.term_name("_host"), "_host")

@@ -601,11 +601,28 @@ def _cpuset_count(value: str) -> int:
     return count
 
 
+def _mem_used(d: Path) -> tuple:
+    """真实占用 = memory.current − 页缓存(memory.stat 的 file)。
+    memory.current 含可回收的页缓存（即 free 里的 buff/cache），直接显示会比容器里 free 的 used 高很多；
+    扣掉后与容器内 `free` 的 used 一致。读不到 memory.stat 时退回 memory.current。返回 (占用, 缓存)。"""
+    cur = _read_int(d / "memory.current")
+    if cur is None:
+        return None, None
+    try:
+        for line in (d / "memory.stat").read_text().splitlines():
+            if line.startswith("file "):
+                cache = int(line.split()[1])
+                return max(cur - cache, 0), cache
+    except (OSError, ValueError, IndexError):
+        pass
+    return cur, None
+
+
 def container_stats(name: str, pid: int, mem_limit_mb: int = 0, cpu_limit_cores: float = 0) -> dict:
     host_cpus = os.cpu_count() or 1
     st = {"pid": pid, "cpus": f"0-{host_cpus - 1}" if host_cpus > 1 else "0", "cpu": None,
           "cpu_limit": cpu_limit_cores or None,
-          "mem": None, "mem_max": None, "rx": None, "tx": None, "uptime": _uptime_s(pid)}
+          "mem": None, "mem_cache": None, "mem_max": None, "rx": None, "tx": None, "uptime": _uptime_s(pid)}
     st["rx"], st["tx"] = _net_bytes(pid)
     st["rx_rate"] = st["tx_rate"] = None
     if st["rx"] is not None:
@@ -640,7 +657,7 @@ def container_stats(name: str, pid: int, mem_limit_mb: int = 0, cpu_limit_cores:
                 capacity = min(capacity, st["cpu_limit"])
     except OSError:
         pass
-    st["mem"] = _read_int(d / "memory.current")
+    st["mem"], st["mem_cache"] = _mem_used(d)
     limit = _read_int(d / "memory.max")
     if not limit and mem_limit_mb:
         limit = mem_limit_mb * 1024 * 1024
