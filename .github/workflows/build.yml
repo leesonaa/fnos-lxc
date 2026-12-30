@@ -26,12 +26,25 @@ jobs:
       - name: Unit tests
         run: python3 -m unittest discover -s tests -v
 
+      # 上架版 = 去掉宿主终端和应用内更新（见 tools/make_store.py），同样要能通过测试
+      - name: Generate store edition tree
+        run: python3 tools/make_store.py . "$RUNNER_TEMP/store"
+
+      - name: Store edition - syntax check and tests
+        working-directory: ${{ runner.temp }}/store
+        run: |
+          python3 -m py_compile app/server/*.py
+          python3 -m unittest discover -s tests
+
       - name: Set version from tag
         if: startsWith(github.ref, 'refs/tags/v')
         run: sed -i "s/^version=.*/version=${GITHUB_REF_NAME#v}/" manifest
 
       - name: Write VERSION (read by the in-app updater)
-        run: sed -n 's/^version=//p' manifest > app/server/VERSION
+        run: |
+          sed -n 's/^version=//p' manifest > app/server/VERSION
+          cp app/server/VERSION "$RUNNER_TEMP/store/app/server/VERSION"
+          cp manifest "$RUNNER_TEMP/store/manifest"
 
       - name: Install fnpack
         run: |
@@ -66,10 +79,37 @@ jobs:
           ls -l dist
           echo "file=dist/$OUT" >> "$GITHUB_OUTPUT"
 
+      # 上架版：只作为构建产物保留（提交应用中心审核用），不放进 Release，避免被应用内更新器选中
+      - name: Build store edition fpk
+        id: store
+        env:
+          FNOS_DEV_KEY: ${{ secrets.FNOS_DEV_KEY }}
+          FNOS_DEV_CERT: ${{ secrets.FNOS_DEV_CERT }}
+        working-directory: ${{ runner.temp }}/store
+        run: |
+          chmod +x cmd/* wizard/* 2>/dev/null || true
+          VERSION=$(sed -n 's/^version=//p' manifest)
+          if [ -n "$FNOS_DEV_KEY" ] && [ -n "$FNOS_DEV_CERT" ]; then
+            fnpack build --key "$RUNNER_TEMP/developer.key" --cert "$RUNNER_TEMP/developer.crt"
+            OUT="fnos-lxc-${VERSION}-store.fpk"
+          else
+            echo "::warning::未配置签名证书，上架版也是未签名包，不能提交审核"
+            fnpack build --nosign
+            OUT="fnos-lxc-${VERSION}-store-unsigned.fpk"
+          fi
+          mkdir -p "$GITHUB_WORKSPACE/dist-store"
+          mv ./*.fpk "$GITHUB_WORKSPACE/dist-store/$OUT"
+          ls -l "$GITHUB_WORKSPACE/dist-store"
+
       - uses: actions/upload-artifact@v4
         with:
           name: fnos-lxc-fpk
           path: dist/*.fpk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fnos-lxc-store-fpk
+          path: dist-store/*.fpk
 
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/v')

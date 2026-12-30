@@ -92,6 +92,22 @@ squashfs 优先用 `unsquashfs`，没有则 loop 挂载后拷贝。
 - 点「立即更新」：下载 `.fpk`（直连失败自动走 gh-proxy.com / ghfast.top，可自定义加速前缀；有 sha256 摘要时会校验），解压后用飞牛 `appcenter-cli install-local -d <目录> -v <存储空间序号>` 升级；已是最新时可「重新安装当前版本」做同版本覆盖。页面会显示安装日志，完成后自动刷新。
 - 升级过程是「停止 → 卸载 → 安装 → 启动」（实测 `install-fpk` 对已安装的应用不会升级，只有 `install-local` 可用）；卸载环节按「保留数据」执行，不会删除容器和设置。需要宿主机有 `appcenter-cli`，否则只提示、请到应用中心手动安装。
 
+## 两个版本（完整版 / 应用中心上架版）
+
+同一份源码、同一个 `appname=fnos-lxc`，构建出两个包：
+
+| | 完整版（GitHub Release） | 上架版（提交应用中心审核） |
+|---|---|---|
+| 宿主终端 | 有 | 无（代码整块剔除） |
+| 应用内检查更新 / 在线升级 | 有 | 无（更新由应用中心负责） |
+| 获取方式 | Release 里的 `fnos-lxc-<版本>.fpk` | Actions 产物 `fnos-lxc-store-fpk`，文件名带 `-store` |
+
+- 上架版只在 Actions 构建产物里，**不进 Release**，所以 GitHub 用户的应用内更新器只会看到完整版；产物默认保留 90 天，过期后重跑那次构建即可。
+- 源码里用 `@full-begin` / `@full-end` 圈出完整版专属部分，`@store <代码>` 是上架版的替代行；`tools/make_store.py <源码> <输出目录>` 负责剔除，并在输出里残留完整版关键词时让构建失败。新增完整版专属功能时记得加标记，CI 会对上架版单独跑一遍测试。
+- 本地生成并打包上架版：`python3 tools/make_store.py . /tmp/store && cd /tmp/store && fnpack build`。
+- 两个包可以互相覆盖安装，数据保留；同一台机器只能装其中一个。
+- `manifest` 的 `os_min_version` 为 `1.1.3100`（统一网关要求）。
+
 ## 打包
 
 在已安装 `fnpack` 的机器上：

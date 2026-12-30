@@ -258,6 +258,7 @@ class MemUsedTests(unittest.TestCase):
         self.assertEqual(main._mem_used(self._cg(None, None)), (None, None))
 
 
+#@full-begin
 class HostTermTests(unittest.TestCase):
     def test_names(self):
         self.assertEqual(main.term_name("_host"), "_host")
@@ -301,6 +302,7 @@ class HostTermTests(unittest.TestCase):
             self.assertIn(b"alias ls=", d)
         finally:
             sess.finish()
+#@full-end
 
 
 class TermSessionTests(unittest.TestCase):
